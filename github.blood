@@ -1,0 +1,75 @@
+/// GitHub URLs: building the API address and deciding which links are safe to open.
+namespace update
+
+/// Longest URL accepted from a release, in bytes.
+const MAX_URL_LEN: u64 = 2048;
+
+/// Account names: 1 to 39 letters, digits or `-`, not starting or ending with `-`.
+pub fn is_valid_owner(owner: str) -> bool {
+    let bytes = std.bytes.of_str(owner)
+    let n = bytes.len()
+    if n == 0 || n > 39 || bytes[0] == '-' || bytes[n - 1] == '-' {
+        return false
+    }
+    for c in bytes {
+        if !is_alnum(c) && c != '-' {
+            return false
+        }
+    }
+    true
+}
+
+/// Repository names: 1 to 100 letters, digits, `.`, `_` or `-`, other than `.` and `..`.
+pub fn is_valid_repo(repo: str) -> bool {
+    let bytes = std.bytes.of_str(repo)
+    if bytes.len() == 0 || bytes.len() > 100 || repo == "." || repo == ".." {
+        return false
+    }
+    for c in bytes {
+        if !is_alnum(c) && c != '-' && c != '_' && c != '.' {
+            return false
+        }
+    }
+    true
+}
+
+/// The "latest release" API address, or `.None` for an invalid owner or repository name.
+pub fn latest_release_url(owner: str, repo: str) -> Option<str> {
+    if !is_valid_owner(owner) || !is_valid_repo(repo) {
+        return .None
+    }
+    .Some("https://api.github.com/repos/$owner/$repo/releases/latest")
+}
+
+/// The releases web page, a fallback when a release carries no usable link.
+pub fn releases_page_url(owner: str, repo: str) -> Option<str> {
+    if !is_valid_owner(owner) || !is_valid_repo(repo) {
+        return .None
+    }
+    .Some("https://github.com/$owner/$repo/releases")
+}
+
+/// True for an `https://github.com/` URL made only of characters that are inert in a shell-free
+/// "open this URL" call. Queries, fragments, `..` segments and encoded dots or slashes are
+/// refused.
+pub fn is_github_url(url: str) -> bool {
+    let bytes = std.bytes.of_str(url)
+    if bytes.len() > MAX_URL_LEN || !url.starts_with("https://github.com/") {
+        return false
+    }
+    for c in bytes {
+        if !is_alnum(c) && c != '-' && c != '.' && c != '_' && c != '~' && c != '/' && c != ':' && c != '%' && c != '+' {
+            return false
+        }
+    }
+    let lower = std.text.ascii_lower_str(url)
+    if lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") {
+        return false
+    }
+    for segment in url.split("/") {
+        if segment == "." || segment == ".." {
+            return false
+        }
+    }
+    true
+}

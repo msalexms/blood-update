@@ -1,0 +1,71 @@
+namespace update
+
+priv fn older(a: str, b: str) -> bool {
+    is_newer(b, a) && !is_newer(a, b)
+}
+
+priv fn same(a: str, b: str) -> bool {
+    let .Some(x) = parse_version(a) else { return false }
+    let .Some(y) = parse_version(b) else { return false }
+    compare_versions(x, y) == 0
+}
+
+test "compares versions numerically" {
+    assert older("0.4.14", "0.4.15")
+    assert older("0.9.9", "v0.10.0")
+    assert older("0.99.99", "1.0")
+    assert older("1.2.3", "V1.2.3.1")
+    assert !is_newer("0.4.14", "0.4.14")
+    assert !is_newer("0.4.13", "0.4.14")
+}
+
+test "prefix, padding and build metadata do not matter" {
+    assert same("v1.0", "1.0.0")
+    assert same(" 1.2.3 \n", "v1.2.3")
+    assert same("1.2.3+linux.7", "1.2.3+win")
+    assert same("1.2.3-rc.1+a-b", "1.2.3-rc.1")
+}
+
+test "orders pre-releases as semantic versioning does" {
+    assert older("1.0.0-alpha", "1.0.0-alpha.1")
+    assert older("1.0.0-alpha.1", "1.0.0-alpha.beta")
+    assert older("1.0.0-alpha.beta", "1.0.0-beta")
+    assert older("1.0.0-beta.2", "1.0.0-beta.11")
+    assert older("1.0.0-beta.11", "1.0.0-rc.1")
+    assert older("1.0.0-rc.1", "1.0.0")
+    assert older("1.0.0", "1.0.1-rc.1")
+    assert older("1.0.0-9", "1.0.0-99999999999999999999999999")
+    assert same("1.0.0-007", "1.0.0-7")
+}
+
+test "rejects what is not a version" {
+    let bad = ["", "v", "garbage", "vv1.0", "1..0", ".1", "1.", "1.2.3.4.5", "1.x", "-1.0",
+        "1.0-", "1.0-a..b", "1.0+", "1.0+a b", "1 .0", "1.0-rc_1", "1234567890123456789",
+        "1.0\u{0}", "١.٠"]
+    for i in 0..bad.len() {
+        assert parse_version(bad[i]).is_none()
+        assert !is_newer(bad[i], "1.0.0")
+        assert !is_newer("9.0.0", bad[i])
+    }
+}
+
+test "very long input is refused" {
+    let long = std.bytes.Bytes.new()
+    for _ in 0..100000 {
+        long.push_byte('1')
+    }
+    assert parse_version(std.text.from_utf8_lossy(long.view_of())).is_none()
+}
+
+test "reports pre-releases" {
+    let .Some(a) = parse_version("2.0.0-rc.1") else {
+        assert false
+        return
+    }
+    let .Some(b) = parse_version("2.0.0+rc-1") else {
+        assert false
+        return
+    }
+    assert is_prerelease(a)
+    assert !is_prerelease(b)
+}

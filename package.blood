@@ -1,0 +1,5 @@
+/// Update checking against GitHub releases.
+Package {
+    name: "update"
+    src: "."
+}

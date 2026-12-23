@@ -1,0 +1,59 @@
+namespace update
+
+test "builds API and page URLs" {
+    let .Some(api) = latest_release_url("msalexms", "ams-term") else {
+        assert false
+        return
+    }
+    assert api == "https://api.github.com/repos/msalexms/ams-term/releases/latest"
+    let .Some(page) = releases_page_url("a", "b.c_d") else {
+        assert false
+        return
+    }
+    assert page == "https://github.com/a/b.c_d/releases"
+}
+
+test "rejects names that could change the URL" {
+    let owners = ["", "-a", "a-", "a/b", "a b", "a.b", "a?x", "a%2f", "ñ", "a\n",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    for i in 0..owners.len() {
+        assert latest_release_url(owners[i], "repo").is_none()
+        assert releases_page_url(owners[i], "repo").is_none()
+    }
+    let repos = ["", ".", "..", "a/b", "a?b", "a#b", "a b", "a%2e", "a\\b"]
+    for i in 0..repos.len() {
+        assert latest_release_url("owner", repos[i]).is_none()
+        assert releases_page_url("owner", repos[i]).is_none()
+    }
+}
+
+test "accepts real GitHub download URLs" {
+    assert is_github_url("https://github.com/o/r/releases/download/v1.0.0%2Bwin/app-1.0.0+win_x64.exe")
+}
+
+test "rejects other URLs" {
+    let bad = [
+        "",
+        "http://github.com/o/r/a.exe",
+        "HTTPS://github.com/o/r/a.exe",
+        "https://github.com.evil.example/a.exe",
+        "https://github.com@evil.example/a.exe",
+        "https://evil.example/https://github.com/a.exe",
+        "https://api.github.com/a.exe",
+        " https://github.com/o/r/a.exe",
+        "file:///C:/a.exe",
+        "https://github.com/o/r/a.exe?x=1",
+        "https://github.com/o/r/a.exe&calc",
+        "https://github.com/o/r/a b.exe",
+        "https://github.com/o/r/\"a.exe",
+        "https://github.com/o/r\\..\\a.exe",
+        "https://github.com/o/r/a.exe\r\n",
+        "https://github.com/o/r/a\u{0}.exe",
+        "https://github.com/o/r/../../x/y/a.exe",
+        "https://github.com/o/r/%2E%2e/a.exe",
+        "https://github.com/o/r/a%2fb.exe",
+    ]
+    for i in 0..bad.len() {
+        assert !is_github_url(bad[i])
+    }
+}

@@ -1,0 +1,172 @@
+/// Version parsing and ordering for release tags such as `v1.2.3` or `2.0.0-rc.1`.
+namespace update
+
+/// Longest version or tag accepted, in bytes.
+const MAX_VERSION_LEN: u64 = 128;
+
+/// A parsed version: one to four numbers, then optional pre-release identifiers. Build metadata
+/// (`+...`) is checked and dropped, because it does not take part in ordering.
+pub struct Version {
+    numbers: Vec<u64>
+    pre: Vec<str>
+}
+
+/// Reads `1.2.3`, `v1.2`, `1.2.3-rc.1+build`; anything else is `.None`.
+pub fn parse_version(text: str) -> Option<Version> {
+    let trimmed = text.trim()
+    let bytes = std.bytes.of_str(trimmed)
+    if bytes.len() == 0 || bytes.len() > MAX_VERSION_LEN {
+        return .None
+    }
+    let start: u64 = if bytes[0] == 'v' || bytes[0] == 'V' { 1 } else { 0 }
+    let plus: u64 = find_byte(bytes, start, '+')
+    let dash: u64 = find_byte(bytes[0..plus], start, '-')
+
+    let numbers = Vec.new<u64>()
+    let value: u64 = 0
+    let digits: u64 = 0
+    for i in start..dash {
+        let c = bytes[i]
+        if c >= '0' && c <= '9' {
+            // 18 digits always fit in a u64.
+            if digits == 18 {
+                return .None
+            }
+            value = value * 10 + (c - '0').to_u64()
+            digits += 1
+        } else if c == '.' && digits > 0 && numbers.len() < 3 {
+            numbers.push(value)
+            value = 0
+            digits = 0
+        } else {
+            return .None
+        }
+    }
+    if digits == 0 {
+        return .None
+    }
+    numbers.push(value)
+
+    let pre = Vec.new<str>()
+    if dash < plus {
+        if !valid_identifiers(bytes[dash + 1..plus]) {
+            return .None
+        }
+        let tail = std.text.from_utf8_lossy(bytes[dash + 1..plus])
+        for part in tail.split(".") {
+            pre.push(part.clone())
+        }
+    }
+    if plus < bytes.len() && !valid_identifiers(bytes[plus + 1..bytes.len()]) {
+        return .None
+    }
+    .Some(Version { numbers, pre })
+}
+
+/// Whether the version has a pre-release part.
+pub fn is_prerelease(version: Version) -> bool {
+    version.pre.len() > 0
+}
+
+/// `-1`, `0` or `1` as `a` is older than, equal to or newer than `b`, following semantic
+/// versioning. Missing numbers count as zero, so `1.0` equals `1.0.0`.
+pub fn compare_versions(a: Version, b: Version) -> i64 {
+    for i in 0..4 {
+        let x: u64 = if i < a.numbers.len() { a.numbers[i] } else { 0 }
+        let y: u64 = if i < b.numbers.len() { b.numbers[i] } else { 0 }
+        if x != y {
+            return if x > y { 1 } else { -1 }
+        }
+    }
+    let na = a.pre.len()
+    let nb = b.pre.len()
+    // A final release is newer than any of its pre-releases.
+    if na == 0 || nb == 0 {
+        return if na == nb { 0 } else if na == 0 { 1 } else { -1 }
+    }
+    let shared: u64 = if na < nb { na } else { nb }
+    for i in 0..shared {
+        let order = compare_identifiers(std.bytes.of_str(a.pre[i]), std.bytes.of_str(b.pre[i]))
+        if order != 0 {
+            return order
+        }
+    }
+    if na == nb { 0 } else if na > nb { 1 } else { -1 }
+}
+
+/// True when both are valid versions and `latest` is strictly newer than `current`.
+pub fn is_newer(latest: str, current: str) -> bool {
+    let .Some(a) = parse_version(latest) else { return false }
+    let .Some(b) = parse_version(current) else { return false }
+    compare_versions(a, b) > 0
+}
+
+priv fn find_byte(bytes: [u8], from: u64, wanted: u8) -> u64 {
+    for i in from..bytes.len() {
+        if bytes[i] == wanted {
+            return i
+        }
+    }
+    bytes.len()
+}
+
+priv fn is_alnum(c: u8) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+/// Non-empty dot-separated identifiers of letters, digits and `-`.
+priv fn valid_identifiers(bytes: [u8]) -> bool {
+    let length: u64 = 0
+    for c in bytes {
+        if c == '.' {
+            if length == 0 {
+                return false
+            }
+            length = 0
+        } else if is_alnum(c) || c == '-' {
+            length += 1
+        } else {
+            return false
+        }
+    }
+    length > 0
+}
+
+priv fn is_number(bytes: [u8]) -> bool {
+    for c in bytes {
+        if c < '0' || c > '9' {
+            return false
+        }
+    }
+    true
+}
+
+/// Numeric identifiers compare as numbers of any size and sort before textual ones.
+priv fn compare_identifiers(a: [u8], b: [u8]) -> i64 {
+    let a_number = is_number(a)
+    let b_number = is_number(b)
+    if a_number != b_number {
+        return if a_number { -1 } else { 1 }
+    }
+    let i: u64 = 0
+    let j: u64 = 0
+    if a_number {
+        while i + 1 < a.len() && a[i] == '0' {
+            i += 1
+        }
+        while j + 1 < b.len() && b[j] == '0' {
+            j += 1
+        }
+        if a.len() - i != b.len() - j {
+            return if a.len() - i > b.len() - j { 1 } else { -1 }
+        }
+    }
+    while i < a.len() && j < b.len() {
+        if a[i] != b[j] {
+            return if a[i] > b[j] { 1 } else { -1 }
+        }
+        i += 1
+        j += 1
+    }
+    if i < a.len() { 1 } else if j < b.len() { -1 } else { 0 }
+}

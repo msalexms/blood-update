@@ -1,0 +1,142 @@
+/// Reading the JSON of `releases/latest` and deciding whether to offer it.
+namespace update
+
+/// Largest response [[update.parse_release]] reads, in bytes.
+pub const MAX_JSON_BYTES: u64 = 4194304;
+
+/// Most assets kept from one release.
+const MAX_ASSETS: u64 = 1000;
+
+@derive(std.Eq, std.Show)
+pub enum ParseError {
+    /// Longer than [[update.MAX_JSON_BYTES]].
+    TooLarge,
+    /// Not well-formed JSON, or nested too deeply.
+    InvalidJson,
+    /// No non-empty string `tag_name` (GitHub's error replies look like this).
+    MissingTag,
+}
+
+pub struct Asset {
+    name: str
+    url: str
+}
+
+pub struct Release {
+    /// The tag as published, such as `v1.2.3`. Untrusted text.
+    tag: str
+    /// The release's web page, only if it is a safe GitHub URL.
+    page_url: Option<str>
+    /// The release description. Untrusted text: it may hold control characters.
+    notes: str
+    draft: bool
+    prerelease: bool
+    /// Only the assets whose download URL passes [[update.is_github_url]].
+    assets: Vec<Asset>
+}
+
+/// What to offer the user.
+pub struct Update {
+    /// The tag without its `v`; it parsed as a version, so it is safe to display.
+    version: str
+    page_url: Option<str>
+    download_url: Option<str>
+    notes: str
+}
+
+/// Reads the JSON GitHub returns for `releases/latest`.
+pub fn parse_release(json: str) -> Release fails { ParseError } {
+    if std.bytes.of_str(json).len() > MAX_JSON_BYTES {
+        fail ParseError.TooLarge
+    }
+    let doc: std.json.Doc = try { std.json.Doc.parse(json)? } catch {
+        _ => fail ParseError.InvalidJson
+    }
+    let root = doc.root()
+    let tag = text_of(root, "tag_name")
+    if tag.is_empty() {
+        fail ParseError.MissingTag
+    }
+
+    let assets = Vec.new<Asset>()
+    if root.get("assets") is .Some(list) {
+        if list.is_array() {
+            let elements = list.elems()
+            while assets.len() < MAX_ASSETS {
+                let .Some(item) = elements.next(list) else { break }
+                let url = text_of(item, "browser_download_url")
+                if is_github_url(url) {
+                    assets.push(Asset { name: text_of(item, "name"), url })
+                }
+            }
+        }
+    }
+
+    let page = text_of(root, "html_url")
+    let page_url: Option<str> = if is_github_url(page) { .Some(page) } else { .None }
+    Release {
+        tag,
+        page_url,
+        notes: text_of(root, "body"),
+        draft: flag_of(root, "draft"),
+        prerelease: flag_of(root, "prerelease"),
+        assets,
+    }
+}
+
+/// The first asset whose URL ends with `suffix` (such as `.exe` or `-x64.msi`), ignoring ASCII
+/// case. An empty suffix matches nothing.
+pub fn pick_asset_url(release: Release, suffix: str) -> Option<str> {
+    if suffix.is_empty() {
+        return .None
+    }
+    let wanted = std.text.ascii_lower_str(suffix)
+    for i in 0..release.assets.len() {
+        // Checked again because a caller can build a `Release` by hand.
+        let url = release.assets[i].url.clone()
+        if is_github_url(url) && std.text.ascii_lower_str(url).ends_with(wanted) {
+            return .Some(url)
+        }
+    }
+    .None
+}
+
+/// The update to offer to someone running `current`, or `.None` when `release` is a draft, a
+/// pre-release, not newer, or either version cannot be read. `download_url` is `.None` when no
+/// asset has `asset_suffix`.
+pub fn check_update(release: Release, current: str, asset_suffix: str) -> Option<Update> {
+    if release.draft || release.prerelease || !is_newer(release.tag, current) {
+        return .None
+    }
+    let version = release.tag.trim()
+    let bare: str = if version.starts_with("v") || version.starts_with("V") {
+        version[1..std.bytes.of_str(version).len()].clone()
+    } else {
+        version.clone()
+    }
+    .Some(Update {
+        version: bare,
+        page_url: copy_url(release.page_url),
+        download_url: pick_asset_url(release, asset_suffix),
+        notes: release.notes.clone(),
+    })
+}
+
+priv fn copy_url(url: Option<str>) -> Option<str> {
+    match url {
+        .None => .None,
+        .Some(u) => .Some(u.clone()),
+    }
+}
+
+priv fn text_of(node: std.json.DocNode, key: str) -> str {
+    let .Some(value) = node.get(key) else { return "" }
+    let .Some(text) = value.as_str() else { return "" }
+    text
+}
+
+priv fn flag_of(node: std.json.DocNode, key: str) -> bool {
+    let .Some(value) = node.get(key) else { return false }
+    let .Some(flag) = value.as_bool() else { return false }
+    flag
+}

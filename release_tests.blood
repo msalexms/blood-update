@@ -1,0 +1,159 @@
+namespace update
+
+const SAMPLE: str = "{\"tag_name\":\"v0.5.0\",\"html_url\":\"https://github.com/x/y/releases/tag/v0.5.0\",\"body\":\"hi\\nthere\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"readme.txt\",\"browser_download_url\":\"https://github.com/x/y/releases/download/v0.5.0/readme.txt\"},{\"name\":\"evil.exe\",\"browser_download_url\":\"https://evil.example/evil.exe\"},{\"name\":\"app-setup.EXE\",\"browser_download_url\":\"https://github.com/x/y/releases/download/v0.5.0/app-setup.EXE\"}]}";
+
+priv fn error_of(json: str) -> Option<ParseError> {
+    try {
+        let _ = parse_release(json)?
+        .None
+    } catch {
+        e => .Some(e),
+    }
+}
+
+priv fn offered(json: str, current: str) -> bool {
+    try {
+        let release = parse_release(json)?
+        check_update(release, current, ".exe").is_some()
+    } catch {
+        _ => false,
+    }
+}
+
+priv fn repeated(unit: str, times: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    for _ in 0..times {
+        for b in std.bytes.of_str(unit) {
+            out.push_byte(b)
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "offers a newer release with its installer" {
+    try {
+        let release = parse_release(SAMPLE)?
+        assert release.tag == "v0.5.0"
+        assert release.assets.len() == 2
+        let .Some(found) = check_update(release, "0.4.14", ".exe") else {
+            assert false
+            return
+        }
+        assert found.version == "0.5.0"
+        assert found.notes == "hi\nthere"
+        let .Some(url) = found.download_url else {
+            assert false
+            return
+        }
+        assert url == "https://github.com/x/y/releases/download/v0.5.0/app-setup.EXE"
+        let .Some(page) = found.page_url else {
+            assert false
+            return
+        }
+        assert page == "https://github.com/x/y/releases/tag/v0.5.0"
+    } catch {
+        _ => assert false,
+    }
+}
+
+test "no matching suffix still reports the update" {
+    try {
+        let release = parse_release(SAMPLE)?
+        assert pick_asset_url(release, ".msi").is_none()
+        assert pick_asset_url(release, "").is_none()
+        let .Some(found) = check_update(release, "0.4.14", ".msi") else {
+            assert false
+            return
+        }
+        assert found.download_url.is_none()
+    } catch {
+        _ => assert false,
+    }
+}
+
+test "nothing to offer when not newer, draft, pre-release or unreadable" {
+    assert offered(SAMPLE, "0.4.9")
+    assert !offered(SAMPLE, "0.5.0")
+    assert !offered(SAMPLE, "1.0.0")
+    assert !offered(SAMPLE, "dev")
+    assert !offered("{\"tag_name\":\"v2.0\",\"draft\":true}", "1.0")
+    assert !offered("{\"tag_name\":\"v2.0\",\"prerelease\":true}", "1.0")
+    assert !offered("{\"tag_name\":\"nightly\"}", "1.0")
+    assert !offered("{\"tag_name\":\"v2.0 & calc\"}", "1.0")
+}
+
+test "error replies and broken JSON are errors" {
+    let missing = ["{}", "[]", "null", "42", "\"v1.0\"", "{\"message\":\"Not Found\"}",
+        "{\"tag_name\":null}", "{\"tag_name\":7}", "{\"tag_name\":\"\"}"]
+    for i in 0..missing.len() {
+        let .Some(e) = error_of(missing[i]) else {
+            assert false
+            return
+        }
+        assert e == ParseError.MissingTag
+    }
+    let broken = ["", "not json", "{", "{\"tag_name\":\"v1\"", "{\"tag_name\":\"v1\"} x",
+        "{\"tag_name\":\"v1\",}", "<html></html>"]
+    for i in 0..broken.len() {
+        let .Some(e) = error_of(broken[i]) else {
+            assert false
+            return
+        }
+        assert e == ParseError.InvalidJson
+    }
+}
+
+test "oversized and deeply nested input is refused" {
+    let .Some(large) = error_of(repeated(" ", MAX_JSON_BYTES + 1)) else {
+        assert false
+        return
+    }
+    assert large == ParseError.TooLarge
+    let .Some(deep) = error_of(repeated("[", 100000)) else {
+        assert false
+        return
+    }
+    assert deep == ParseError.InvalidJson
+}
+
+test "wrongly typed fields are ignored" {
+    try {
+        let release = parse_release("{\"tag_name\":\"v2\",\"html_url\":5,\"body\":null,\"draft\":\"yes\",\"assets\":[1,null,[],{},{\"browser_download_url\":9}]}")?
+        assert release.page_url.is_none()
+        assert release.notes == ""
+        assert !release.draft
+        assert release.assets.len() == 0
+        let other = parse_release("{\"tag_name\":\"v2\",\"assets\":{\"a\":1}}")?
+        assert other.assets.len() == 0
+    } catch {
+        _ => assert false,
+    }
+}
+
+test "hostile links are dropped" {
+    try {
+        let release = parse_release("{\"tag_name\":\"v2\",\"html_url\":\"javascript:alert(1)\",\"assets\":[{\"browser_download_url\":\"https://github.com\\u0000.evil/a.exe\"},{\"browser_download_url\":\"https://github.com/o/r/a.exe\\n\"}]}")?
+        assert release.page_url.is_none()
+        assert release.assets.len() == 0
+    } catch {
+        _ => assert false,
+    }
+}
+
+test "keeps at most a thousand assets" {
+    let item = "{\"browser_download_url\":\"https://github.com/o/r/a.exe\"},"
+    let many = repeated(item, 1500)
+    try {
+        let release = parse_release("{\"tag_name\":\"v2\",\"assets\":[$many{}]}")?
+        assert release.assets.len() == 1000
+    } catch {
+        _ => assert false,
+    }
+}
+
+test "a hand-built release cannot smuggle a link" {
+    let assets = Vec.new<Asset>()
+    assets.push(Asset { name: "a.exe", url: "https://evil.example/a.exe" })
+    let release = Release { tag: "v2", page_url: .None, notes: "", draft: false, prerelease: false, assets }
+    assert pick_asset_url(release, ".exe").is_none()
+}
