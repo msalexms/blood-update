@@ -6,11 +6,11 @@ Requires Blood 0.0.19. Blood is pre-alpha, so expect this library to change with
 
 ## Install
 
-In your `package.blood` (replace `OWNER` with the account that hosts the repository):
+In your `package.blood`:
 
 ```blood
 deps: [
-    Dep { name: "update", source: .Git { url: "https://github.com/OWNER/blood-update", tag: "v0.1.0" }, caps: [] }
+    Dep { name: "update", source: .Git { url: "https://github.com/msalexms/blood-update", tag: "v0.1.0" }, caps: [] }
 ]
 ```
 
@@ -65,10 +65,12 @@ A version is one to four numbers, with an optional `v` prefix, `-pre.release` pa
 - Responses over 4 MiB are refused, and only the first 1000 usable assets are kept.
 - Nothing verifies the downloaded file. Check a signature or checksum before running an installer.
 
-## Development
+## Develop
 
-`blood test`
+```sh
+blood test
+```
 
 ## License
 
-See [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
