@@ -1,8 +1,21 @@
+<p align="center"><img src=".github/header.svg" alt="blood-update: Update checks against GitHub releases, with no I/O" width="100%"></p>
+
 # blood-update
 
-**Update checking against GitHub releases for Blood.** Builds the `releases/latest` API address, reads its JSON, compares versions and picks the installer to download. The library does no I/O: your program fetches the JSON and opens the link.
+[![CI](https://github.com/msalexms/blood-update/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/msalexms/blood-update/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/msalexms/blood-update?color=d3202f)](https://github.com/msalexms/blood-update/releases) ![Blood 0.0.19](https://img.shields.io/badge/Blood-0.0.19-d3202f) ![Platforms: Windows and Linux](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-grey) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-grey)](LICENSE)
 
-Requires Blood 0.0.19. Blood is pre-alpha, so expect this library to change with it.
+**Update checks against GitHub releases, for Blood.**
+
+It builds the `releases/latest` API address, reads the JSON, compares versions and picks the file to download. It does no I/O: your program fetches the JSON and opens the link. Links that are not plain `github.com` addresses are dropped. Ported from [ams-term](https://github.com/msalexms/ams-term).
+
+## Features
+
+- API and releases page addresses, only for valid owner and repository names
+- Version comparison following semantic versioning, with up to four numbers
+- Drafts and pre-releases are never offered
+- Picks the asset whose address ends with your suffix
+- Download and page links restricted to `https://github.com/`
+- Bounded input: 4 MiB of JSON and 1000 assets
 
 ## Install
 
@@ -14,9 +27,9 @@ deps: [
 ]
 ```
 
-Then run `blood pkg lock`.
+Then run `blood pkg lock`. Requires Blood 0.0.19. Blood is pre-alpha, so expect this library to change with it.
 
-## Use
+## Quick start
 
 Here `OWNER` and `REPO` are the project you are checking. This caller runs `curl`, which ships with Windows 10 and later:
 
@@ -41,6 +54,19 @@ fn check_for_update(current: str) -> Option<update.Update> needs { std.sys.Proce
 
 `.None` here means "nothing to offer", including a failed check. Handle the errors of `Process.run` and `parse_release` separately if the user asked for the check and should be told it failed. Send a `User-Agent`: GitHub refuses requests without one.
 
+## Guide
+
+### Versions
+
+A version is one to four numbers, with an optional `v` prefix, `-pre.release` part and `+build` part. Missing numbers count as zero. If either side cannot be read, nothing is newer. Releases that GitHub marks as draft or pre-release are never offered.
+
+### What is and is not checked
+
+- Links are kept only if they start with `https://github.com/` and use a narrow set of characters: no query, fragment, spaces, backslashes, `..` segments or encoded dots and slashes. A link may still point to any repository on GitHub.
+- `Update.version` has parsed as a version, so it is safe to display. `Release.tag`, `Release.notes` and asset names are untrusted text: escape them before showing them in a terminal or a web view.
+- Responses over 4 MiB are refused, and only the first 1000 usable assets are kept.
+- Nothing verifies the downloaded file. Check a signature or checksum before running an installer.
+
 ## API
 
 All names are in the `update` namespace.
@@ -54,23 +80,30 @@ All names are in the `update` namespace.
 | `parse_version`, `compare_versions`, `is_newer`, `is_prerelease` | Version handling |
 | `is_valid_owner`, `is_valid_repo`, `is_github_url` | The checks used above |
 
-## Versions
+## Platforms
 
-A version is one to four numbers, with an optional `v` prefix, `-pre.release` part and `+build` part. Missing numbers count as zero. Pre-releases sort before the final release, following semantic versioning. If either side cannot be read, nothing is newer. Releases that GitHub marks as draft or pre-release are never offered.
+Windows and Linux. The library asks for no capabilities.
 
-## What is and is not checked
+## Standards
 
-- Links are kept only if they start with `https://github.com/` and use a narrow set of characters: no query, fragment, spaces, backslashes, `..` segments or encoded dots and slashes. A link may still point to any repository on GitHub.
-- `Update.version` parsed as a version. `Release.tag`, `Release.notes` and asset names are untrusted text: escape them before showing them in a terminal or a web view.
-- Responses over 4 MiB are refused, and only the first 1000 usable assets are kept.
-- Nothing verifies the downloaded file. Check a signature or checksum before running an installer.
+Versions are ordered as in [Semantic Versioning 2.0.0](https://semver.org/), extended to accept one to four numbers and a `v` prefix.
 
-## Develop
+## Limits
+
+- Only GitHub, and only the `releases/latest` reply.
+- Nothing downloads or verifies the file.
+
+## Development
 
 ```sh
 blood test
 ```
 
-## License
+## Related
+
+- [blood-settings](https://github.com/msalexms/blood-settings): reads ams-term's `check_updates` setting
+- [blood-backup](https://github.com/msalexms/blood-backup): back up config files, for instance before updating
+
+## Licence
 
 MIT, see [LICENSE](LICENSE).
