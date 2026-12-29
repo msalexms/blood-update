@@ -2,7 +2,7 @@
 
 # blood-update
 
-[![CI](https://github.com/msalexms/blood-update/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/msalexms/blood-update/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/msalexms/blood-update?color=d3202f)](https://github.com/msalexms/blood-update/releases) ![Blood 0.0.23](https://img.shields.io/badge/Blood-0.0.23-d3202f) ![Platforms: Windows and Linux](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-grey) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-grey)](LICENSE)
+[![CI](https://github.com/msalexms/blood-update/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/msalexms/blood-update/actions/workflows/test.yml) [![Release](https://img.shields.io/github/v/release/msalexms/blood-update?color=d3202f)](https://github.com/msalexms/blood-update/releases) ![Blood 0.0.26](https://img.shields.io/badge/Blood-0.0.26-d3202f) ![Platforms: Windows and Linux](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-grey) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-grey)](LICENSE)
 
 **Update checks against GitHub releases, for Blood.**
 
@@ -23,11 +23,11 @@ In your `package.blood`:
 
 ```blood
 deps: [
-    Dep { name: "update", source: .Git { url: "https://github.com/msalexms/blood-update", tag: "v0.1.1" }, caps: [] }
+    Dep { name: "update", source: .Git { url: "https://github.com/msalexms/blood-update", tag: "v0.1.2" }, caps: [] }
 ]
 ```
 
-Then run `blood pkg lock`. Requires Blood 0.0.23. With Blood 0.0.19, use [`v0.1.0`](https://github.com/msalexms/blood-update/tree/v0.1.0). Blood is pre-alpha, so expect this library to change with it.
+Then run `blood pkg lock`. Requires Blood 0.0.26. With Blood 0.0.23, use [`v0.1.1`](https://github.com/msalexms/blood-update/tree/v0.1.1); with Blood 0.0.19, [`v0.1.0`](https://github.com/msalexms/blood-update/tree/v0.1.0). Blood is pre-alpha, so expect this library to change with it.
 
 ## Quick start
 

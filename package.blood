@@ -1,6 +1,6 @@
 /// Update checking against GitHub releases.
 Package {
     name: "update"
-    version: "0.1.1"
+    version: "0.1.2"
     src: "."
 }
